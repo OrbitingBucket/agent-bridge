@@ -298,7 +298,7 @@ def cmd_list(_args) -> int:
             continue
         a = agents.get(s.name)
         state = "BLOCKED" if s.blocked else ("reachable" if s.reachable else "no-socket")
-        print(f"{s.name:<30} {'claude':<6} {(a.team if a else '-'):<18} {state:<10} {(a.mode if a else '-'):<5} {s.cwd}")
+        print(f"{s.address:<30} {'claude':<6} {(a.team if a else '-'):<18} {state:<10} {(a.mode if a else '-'):<5} {s.cwd}")
         shown.add(s.name)
     for a in sorted(agents.values(), key=lambda a: a.name):
         if a.name in shown:

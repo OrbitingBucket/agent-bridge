@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from typing import Optional
@@ -8,6 +9,8 @@ from typing import Optional
 KINDS = ("BATON", "FYI")
 _FIELD = re.compile(r"(\w+)=(\S+)")
 SAFE_VALUE = re.compile(r"^[A-Za-z0-9._:@/+-]{1,128}$")
+_PID_TAIL = re.compile(r".\+(\d+)$")
+_UNSAFE = re.compile(r"[^A-Za-z0-9._:@/+-]+")
 
 
 class InvalidField(ValueError):
@@ -20,6 +23,18 @@ def check(field: str, value: str) -> str:
     if not SAFE_VALUE.match(value or ""):
         raise InvalidField(f"{field} {value!r} may only contain letters, digits and . _ : @ / + -")
     return value
+
+
+def slug(title: str) -> str:
+    """A title reduced to marker-safe characters: "Fix the bug" -> "Fix-the-bug". Empty when nothing is usable."""
+    plain = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    return _UNSAFE.sub("-", plain).strip("-")[:100]
+
+
+def same_session(a: str, b: str) -> bool:
+    """Equal names, or two "slug+pid" addresses of one process: Claude Code can retitle a session while it runs."""
+    pids = [_PID_TAIL.search(x or "") for x in (a, b)]
+    return a == b or bool(pids[0] and pids[1] and pids[0].group(1) == pids[1].group(1))
 
 
 @dataclass(frozen=True)

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
-from . import config, proc
+from . import config, marker, proc
 
 KNOWN_PEER_PROTOCOLS = (1,)
 
@@ -28,6 +28,18 @@ class Session:
     @property
     def reachable(self) -> bool:
         return bool(self.socket_path) and os.path.exists(self.socket_path) and proc.alive(self.pid)
+
+    @property
+    def address(self) -> str:
+        """What peers send to. Claude Code titles sessions by itself, with spaces the marker cannot carry; such a session
+        gets a safe form of its title plus its pid, so it can never pass for a registered agent or another session."""
+        if not self.name or marker.SAFE_VALUE.match(self.name):
+            return self.name
+        return f"{marker.slug(self.name) or 'claude'}+{self.pid}"
+
+    def known_as(self, name: str) -> bool:
+        """By title, by address, or by an address from before the session was retitled."""
+        return bool(name) and (name in (self.name, self.address) or marker.same_session(name, f"_+{self.pid}"))
 
     @property
     def blocked(self) -> bool:
@@ -78,8 +90,8 @@ def session_for_pid(pid: int) -> Optional[Session]:
 
 
 def find(name: str) -> List[Session]:
-    """Every REACHABLE session with exactly this name (more than one = ambiguous, never guessed)."""
-    return [s for s in sessions() if s.name == name and s.reachable]
+    """Every REACHABLE session with exactly this name or address (more than one = ambiguous, never guessed)."""
+    return [s for s in sessions() if s.known_as(name) and s.reachable]
 
 
 def deliver(sess: Session, content: str, timeout: float = 5.0) -> None:
