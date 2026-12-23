@@ -61,7 +61,7 @@ def _codex_liveness(thread: codex.Thread, force: bool) -> str:
                             f"Restore it under the bridge with: {hint} — or pass --force to queue anyway")
 
 
-def _claude_target(name: str, team: str) -> Optional[Target]:
+def _claude_target(name: str) -> Optional[Target]:
     found = claude.find(name)
     if len(found) > 1:
         pids = ", ".join(str(s.pid) for s in found)
@@ -69,7 +69,8 @@ def _claude_target(name: str, team: str) -> Optional[Target]:
     if not found:
         return None
     s = found[0]
-    return Target(name, "claude", team, s.cwd, session=s, liveness=f"socket {s.socket_path}")
+    agent = registry.get(s.name)
+    return Target(s.address, "claude", agent.team if agent else "", s.cwd, session=s, liveness=f"socket {s.socket_path}")
 
 
 def _codex_thread(name: str, agent: Optional[registry.Agent]) -> Optional[codex.Thread]:
@@ -87,7 +88,7 @@ def resolve(name: str, runtime: str = "", force: bool = False) -> Target:
     """Both runtimes are always checked; a name that exists in both is refused unless --runtime picks one."""
     agent = registry.get(name)
     team = agent.team if agent else ""
-    claude_t = _claude_target(name, team) if runtime in ("", "claude") and not codex.UUID_RE.match(name) else None
+    claude_t = _claude_target(name) if runtime in ("", "claude") and not codex.UUID_RE.match(name) else None
     thread = _codex_thread(name, agent) if runtime in ("", "codex") else None
     if claude_t and thread and not runtime:
         raise SendError("ambiguous", f"'{name}' is both a live Claude session and a Codex thread; pass --runtime claude|codex")
@@ -118,7 +119,8 @@ def _check_team(me: Me, target: Target, cross_team: bool) -> None:
         return
     if target.team:
         raise SendError("cross_team", f"'{me.name}' (team {me.team}) is messaging '{target.name}' (team {target.team}); pass --cross-team if intended")
-    if target.name not in _own_contacts(me.name):
+    known_as = target.session.known_as if target.session else target.name.__eq__
+    if not any(known_as(n) for n in _own_contacts(me.name)):
         raise SendError("cross_team", f"'{me.name}' (team {me.team}) is messaging '{target.name}', which is on no team and is neither "
                                       f"its spawner nor its launch peer; pass --cross-team if intended")
 
@@ -156,9 +158,11 @@ def send(to: str, text: str, kind: str = "BATON", task: str = "-", sender: str =
         if me is None:
             raise SendError("no_identity", "cannot tell who is sending: not a registered agent, not inside a Claude session, no BRIDGE_NAME. Pass --from <your-name> — for a Codex session, its thread name (set with /rename) so replies can reach you")
         target = resolve(to, runtime, force)
+        if target.session:
+            base["to"] = target.name  # one name per session in the log, however it was typed
         _check_team(me, target, cross_team)
         label = target.name if marker.SAFE_VALUE.match(target.name) else (target.thread or "unnamed")
-        env = marker.Envelope(me.name, f"{target.runtime}:{label}", task, kind, me.team or target.team or "-").with_id()
+        env = marker.Envelope(me.address, f"{target.runtime}:{label}", task, kind, me.team or target.team or "-").with_id()
         try:
             marker.header(env, False)
         except marker.InvalidField as exc:
@@ -184,6 +188,6 @@ def send(to: str, text: str, kind: str = "BATON", task: str = "-", sender: str =
     record = events.emit(
         "send", **base, outcome="delivered", msg=env.msg, team=env.team, to_runtime=target.runtime,
         from_runtime=me.runtime, transport=transport, liveness=target.liveness, spilled=spilled,
-        latency_ms=int((time.time() - started) * 1000), **{"from": me.name},
+        latency_ms=int((time.time() - started) * 1000), **{"from": me.address},
     )
     return record

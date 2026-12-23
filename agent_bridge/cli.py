@@ -5,7 +5,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 
-from . import claude, config, doctor, events, messaging, registry, spawn, trust, wait
+from . import claude, config, doctor, events, messaging, registry, spawn, terminal, trust, wait
 from .identity import whoami
 
 COMPAT = {"agent-send", "codex-send", "codex-relay", "claude-relay", "team-up", "agent-kick"}
@@ -298,7 +298,7 @@ def cmd_list(_args) -> int:
             continue
         a = agents.get(s.name)
         state = "BLOCKED" if s.blocked else ("reachable" if s.reachable else "no-socket")
-        print(f"{s.name:<30} {'claude':<6} {(a.team if a else '-'):<18} {state:<10} {(a.mode if a else '-'):<5} {s.cwd}")
+        print(f"{s.address:<30} {'claude':<6} {(a.team if a else '-'):<18} {state:<10} {(a.mode if a else '-'):<5} {s.cwd}")
         shown.add(s.name)
     for a in sorted(agents.values(), key=lambda a: a.name):
         if a.name in shown:
@@ -313,6 +313,8 @@ def cmd_gc(args) -> int:
     else:
         dead = registry.gc()
         events.emit("gc", removed=len(dead))
+        for a in dead:
+            terminal.close_tab(a.name)
     for a in dead:
         print(f"{'would remove' if args.dry_run else 'removed'} {a.name} ({a.runtime}, pid {a.pid})")
     print(f"{len(dead)} dead entr{'y' if len(dead) == 1 else 'ies'}")
