@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass
 from typing import Dict, List, Tuple
 
-from . import claude, codex, events, proc, registry, tmux
+from . import claude, codex, events, marker, proc, registry, tmux
 from .identity import IdentityConflict, whoami
 
 REPLY, IDLE, BLOCKED, DEAD, TIMEOUT = "REPLY", "IDLE", "BLOCKED", "DEAD", "TIMEOUT"
@@ -40,7 +40,8 @@ class Outcome:
 
 def _delivered(rec: Dict, sender: str, to: str) -> bool:
     return (rec.get("event") == "send" and rec.get("outcome") == "delivered"
-            and (not sender or rec.get("from") == sender) and (not to or rec.get("to") == to))
+            and (not sender or marker.same_session(rec.get("from"), sender))
+            and (not to or marker.same_session(rec.get("to"), to)))
 
 
 def _pending(records: List[Dict], peer: str, me: str) -> List[Dict]:
@@ -62,7 +63,7 @@ def _state(peer: str) -> Tuple[str, str]:
         if agent.pane_id and codex.dialog_open(tmux.capture(agent.pane_id)):
             return "blocked", f"a dialog is open in {agent.tmux_target or agent.pane_id}"
         return "busy", ""
-    live = [s for s in claude.sessions() if s.name == peer and proc.alive(s.pid)]
+    live = [s for s in claude.sessions() if s.known_as(peer) and proc.alive(s.pid)]
     if len(live) > 1:
         raise WaitError(f"{len(live)} live Claude sessions are named '{peer}'; rename one first", 6)
     if not live:
@@ -78,7 +79,10 @@ def wait(peer: str, timeout: float = 600, any_kind: bool = False, task: str = ""
         me = whoami()
     except IdentityConflict:
         me = None
-    me_name = me.name if me else ""
+    me_name = me.address if me else ""
+    found = claude.find(peer)
+    if len(found) == 1:
+        peer = found[0].address  # the log holds addresses, not titles
     state, detail = _state(peer)
     if state == "dead" and registry.get(peer) is None:
         raise WaitError(f"no agent named '{peer}' (bridge list shows who is there)", 2)

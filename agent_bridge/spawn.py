@@ -446,7 +446,7 @@ def stop(name: str, force: bool = False) -> Agent:
     if agent is None:
         raise SpawnError(f"no registered agent '{name}'", code=2)
     me = whoami()
-    if not force and agent.spawned_by and me and agent.spawned_by != me.name:
+    if not force and agent.spawned_by and me and not me.known_as(agent.spawned_by):
         raise SpawnError(f"'{name}' was spawned by {agent.spawned_by}, not you; pass --force to stop it anyway", code=7)
     if agent.pane_id and tmux.pane_alive(agent.pane_id):
         tmux.kill(agent.pane_id)

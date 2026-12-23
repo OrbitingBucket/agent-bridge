@@ -18,6 +18,15 @@ class Me:
     team: str
     depth: int
     source: str
+    session: Optional[claude.Session] = None
+
+    @property
+    def address(self) -> str:
+        """What goes into the marker and the log, so peers can answer."""
+        return self.session.address if self.session else self.name
+
+    def known_as(self, name: str) -> bool:
+        return bool(name) and (name == self.name or bool(self.session and self.session.known_as(name)))
 
 
 class IdentityConflict(Exception):
@@ -32,13 +41,15 @@ def _resolve() -> Optional[Me]:
     chain = proc.ancestors(rows=rows)
     agents = registry.all_agents()
     for pid in chain:
+        sess = claude.session_for_pid(pid)
         for agent in agents:
             if agent.pid == pid and agent.live:
-                return Me(agent.name, agent.runtime, agent.team, agent.depth, "registry")
-        sess = claude.session_for_pid(pid)
+                own = sess if agent.runtime == "claude" and sess and sess.name == agent.name else None
+                return Me(agent.name, agent.runtime, agent.team, agent.depth, "registry", own)
         if sess and sess.name:
             reg = registry.get(sess.name)
-            return Me(sess.name, "claude", reg.team if reg else "", reg.depth if reg else 0, "claude-session")
+            return Me(sess.name if reg else sess.address, "claude", reg.team if reg else "", reg.depth if reg else 0,
+                      "claude-session", sess)
     for var in IDENTITY_ENV:
         value = os.environ.get(var)
         if value:
@@ -55,7 +66,7 @@ def whoami(explicit: str = "") -> Optional[Me]:
     if not explicit:
         return actual
     if actual and actual.source in AUTHORITATIVE:
-        if explicit != actual.name:
+        if not actual.known_as(explicit):
             raise IdentityConflict(f"you are '{actual.name}' (from {actual.source}); --from {explicit} cannot override that")
         return actual
     if registry.get(explicit) and registry.get(explicit).live:
